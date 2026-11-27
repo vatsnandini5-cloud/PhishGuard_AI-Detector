@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phishing Website Detector</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="logo">&#128737;</div>
+      <div>
+        <h1>Phishing Website Detector</h1>
+        <p class="sub">Machine-learning check of a URL's address-bar, domain and page features</p>
+      </div>
+    </header>
+
+    {% if not model_ready %}
+    <div class="alert warn">Model not trained yet. In a terminal, run <code>python train.py</code>, then reload this page.</div>
+    {% endif %}
+
+    <form method="post" class="card search" id="form">
+      <input type="text" name="url" value="{{ url }}" placeholder="Paste a URL, e.g. http://secure-login-paypal.com/verify" autofocus required>
+      <button type="submit" id="btn">Check URL</button>
+      <label class="toggle">
+        <input type="checkbox" name="online" {% if online %}checked{% endif %}>
+        Run online checks (WHOIS + page fetch, ~5-10 s)
+      </label>
+      <div class="examples">Try:
+        <a href="#" data-url="https://www.google.com">google.com</a>
+        <a href="#" data-url="http://paypal-secure-login.account-verify.info/signin/update">fake PayPal</a>
+        <a href="#" data-url="http://bit.ly/3xYz12">shortened link</a>
+      </div>
+    </form>
+
+    {% if error %}<div class="alert err">{{ error }}</div>{% endif %}
+
+    {% if result %}
+    {% set phish = result.prediction == 'phishing' %}
+    {% set pct = (result.phishing_probability * 100) | round(1) %}
+    <section class="card verdict {{ 'bad' if phish else 'good' }}">
+      <div class="badge">{{ '&#9888; Likely phishing' | safe if phish else '&#10003; Looks legitimate' | safe }}</div>
+      <div class="url">{{ result.url }}</div>
+      <div class="meter"><span style="width: {{ pct }}%"></span></div>
+      <div class="meta">Phishing probability <b>{{ pct }}%</b> &middot; model: {{ result.model }}
+        {% if not result.details.online_checks %} &middot; <i>offline mode</i>{% endif %}</div>
+    </section>
+
+    {% if result.red_flags %}
+    <section class="card">
+      <h2>Red flags spotted</h2>
+      <ul class="flags">{% for f in result.red_flags %}<li>{{ f }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <h2>Feature breakdown</h2>
+      <table>
+        <thead><tr><th>Feature</th><th>Meaning</th><th>Value</th></tr></thead>
+        <tbody>
+        {% for name in feature_names %}
+          {% set v = result.features[name] %}
+          <tr>
+            <td><code>{{ name }}</code></td>
+            <td>{{ feature_info[name] }}</td>
+            <td><span class="pill {{ 'hot' if (v == 1 and name != 'URL_Depth') else '' }}">{{ v }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="note">WHOIS: {{ result.details.whois }}
+        {% if result.details.created %} &middot; created {{ result.details.created }}{% endif %}
+        {% if result.details.expires %} &middot; expires {{ result.details.expires }}{% endif %}
+        &middot; page fetched: {{ 'yes' if result.details.page_fetched else 'no' }}</p>
+    </section>
+    {% endif %}
+
+    {% if metrics %}
+    <section class="card small">
+      <h2>Model info</h2>
+      <p>Best model: <b>{{ metrics.best_model }}</b> &middot; test accuracy <b>{{ (metrics.test_accuracy * 100) | round(1) }}%</b>
+         {% if metrics.offline_test_accuracy %}(offline model {{ (metrics.offline_test_accuracy * 100) | round(1) }}%){% endif %}
+         &middot; trained on {{ metrics.rows }} URLs &middot; {{ metrics.trained_at }}</p>
+      <table>
+        <thead><tr><th>Model</th><th>Train acc</th><th>Test acc</th></tr></thead>
+        <tbody>
+        {% for name, m in metrics.all_models.items() %}
+          <tr><td>{{ name }}</td><td>{{ (m.train_accuracy * 100) | round(1) }}%</td><td>{{ (m.test_accuracy * 100) | round(1) }}%</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    <footer>Educational project. A prediction is a hint, not a guarantee &mdash; never enter passwords on a site you aren't sure about.
+      &middot; API: <code>POST /api/predict</code> &middot; <a href="/health">/health</a></footer>
+  </main>
+
+  <script>
+    document.querySelectorAll('[data-url]').forEach(a => a.addEventListener('click', e => {
+      e.preventDefault();
+      document.querySelector('[name=url]').value = a.dataset.url;
+    }));
+    document.getElementById('form').addEventListener('submit', () => {
+      const b = document.getElementById('btn'); b.disabled = true; b.textContent = 'Checking...';
+    });
+  </script>
+</body>
+</html>
